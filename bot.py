@@ -210,3 +210,133 @@ def callback_handler(call):
 @bot.message_handler(content_types=['document'])
 def document_handler(message):
     if message.from_user.id != ADMIN_ID: return
+    fname = message.document.file_name
+    downloaded = bot.download_file(bot.get_file(message.document.file_id).file_path)
+    if fname.endswith('.session'):
+        tpath = os.path.join("sessions", fname)
+        with open(tpath, "wb") as f: f.write(downloaded)
+        s_str = sqlite_to_string_session(tpath)
+        if s_str:
+            saved = load_db()
+            saved[fname.replace('.session', '')] = s_str
+            save_db(saved)
+            run_async(load_all_sessions_async())
+            bot.reply_to(message, f"✅ `{fname}` যুক্ত হয়েছে! মোট: *{len(active_clients)} টি*", reply_markup=main_menu())
+            send_auto_backup(message.chat.id)
+        else:
+            bot.reply_to(message, "⚠️ এই `.session` ফাইলটি অকেজো!")
+    elif fname.endswith('.json'):
+        try:
+            imp = json.loads(downloaded.decode('utf-8'))
+            saved = load_db()
+            saved.update(imp)
+            save_db(saved)
+            run_async(load_all_sessions_async())
+            bot.reply_to(message, f"🎉 *রিস্টোর সম্পন্ন!* মোট সচল অ্যাকাউন্ট: *{len(active_clients)} টি*", reply_markup=main_menu())
+        except Exception as e:
+            bot.reply_to(message, f"❌ ব্যাকআপ এরর: {e}")
+
+@bot.message_handler(func=lambda m: True)
+def text_handler(message):
+    if message.from_user.id != ADMIN_ID or message.text.startswith('/'): return
+    uid = message.from_user.id
+    state = user_state.get(uid)
+    if not state: return
+    step = state.get('step')
+    if step == 'waiting_phone':
+        phone = message.text.strip().replace(" ", "")
+        async def send_otp():
+            tc = TelegramClient(StringSession(), API_ID, API_HASH, device_model="Samsung Galaxy S24", system_version="Android 14")
+            await tc.connect()
+            sent = await tc.send_code_request(phone)
+            return tc, sent.phone_code_hash
+        try:
+            tc, phash = run_async(send_otp())
+            user_state[uid] = {'step': 'waiting_otp', 'phone': phone, 'hash': phash, 'temp_client': tc}
+            kb = InlineKeyboardMarkup()
+            kb.row(InlineKeyboardButton("❌ Cancel", callback_data="cancel_action"))
+            bot.reply_to(message, f"📩 `{phone}` নম্বরে কোড পাঠানো হয়েছে, কোডটি লিখুন:", reply_markup=kb)
+        except Exception as e:
+            user_state.pop(uid, None)
+            bot.reply_to(message, f"❌ কোড পাঠাতে সমস্যা: `{e}`", reply_markup=main_menu())
+    elif step == 'waiting_otp':
+        code, tc, phone = message.text.strip().replace(" ", ""), state['temp_client'], state['phone']
+        async def verify_otp():
+            await tc.sign_in(phone=phone, code=code, phone_code_hash=state['hash'])
+            s = tc.session.save()
+            await tc.disconnect()
+            return s
+        try:
+            s_str = run_async(verify_otp())
+            saved = load_db()
+            saved[phone.replace('+', '')] = s_str
+            save_db(saved)
+            user_state.pop(uid, None)
+            run_async(load_all_sessions_async())
+            bot.reply_to(message, f"✅ `{phone}` সেভ হয়েছে! মোট: *{len(active_clients)} টি*", reply_markup=main_menu())
+            send_auto_backup(message.chat.id)
+        except SessionPasswordNeededError:
+            state['step'] = 'waiting_2fa'
+            bot.reply_to(message, "🔐 ২-স্টেপ পাসওয়ার্ডটি লিখুন:")
+        except Exception as e:
+            bot.reply_to(message, f"⚠️ ভুল কোড: `{e}`")
+    elif step == 'waiting_2fa':
+        tc, phone = state['temp_client'], state['phone']
+        async def verify_2fa():
+            await tc.sign_in(password=message.text.strip())
+            s = tc.session.save()
+            await tc.disconnect()
+            return s
+        try:
+            s_str = run_async(verify_2fa())
+            saved = load_db()
+            saved[phone.replace('+', '')] = s_str
+            save_db(saved)
+            user_state.pop(uid, None)
+            run_async(load_all_sessions_async())
+            bot.reply_to(message, f"✅ `{phone}` সেভ হয়েছে! মোট: *{len(active_clients)} টি*", reply_markup=main_menu())
+            send_auto_backup(message.chat.id)
+        except Exception as e:
+            bot.reply_to(message, f"❌ ভুল পাসওয়ার্ড: `{e}`")
+    elif step == 'waiting_group_link':
+        link = message.text.strip()
+        user_state[uid] = {'step': 'waiting_custom_count', 'link': link}
+        kb = InlineKeyboardMarkup()
+        kb.row(InlineKeyboardButton("❌ Cancel", callback_data="cancel_action"))
+        bot.reply_to(message, f"👥 কয়টি আইডি জয়েন করবে সংখ্যা লিখুন (মোট আছে `{len(active_clients)}` টি):", reply_markup=kb)
+    elif step == 'waiting_custom_count':
+        if message.text.strip().isdigit():
+            cnt, link = int(message.text.strip()), state['link']
+            user_state.pop(uid, None)
+            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে জয়েন হচ্ছে...")
+            async def join_calls():
+                selected = list(active_clients.items())[:cnt]
+                success = 0
+                joined_calls.clear()
+                for lbl, client in selected:
+                    try:
+                        try: await client(JoinChannelRequest(link))
+                        except Exception: pass
+                        entity = await client.get_entity(link)
+                        full = await client(GetFullChannelRequest(channel=entity))
+                        c_obj = full.full_chat.call
+                        if not c_obj: return -1
+                        me = await client.get_me()
+                        dummy = DataJSON(data='{"ufrag":"test","pwd":"test","fingerprints":[],"ssrc":' + str(random.randint(100000, 999999)) + '}')
+                        await client(JoinGroupCallRequest(call=c_obj, join_as=me, params=dummy, muted=True, video_stopped=True))
+                        joined_calls.append((client, c_obj, lbl))
+                        success += 1
+                        await asyncio.sleep(random.uniform(0.5, 1.2))
+                    except Exception: pass
+                return success
+            res = run_async(join_calls())
+            if res == -1:
+                bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu())
+            else:
+                bot.edit_message_text(f"✅ *লাইভে জয়েন সম্পন্ন!*\n🔊 সফলভাবে ঢুকেছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu())
+        else:
+            bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন (যেমন: `10`):")
+
+print("🚀 Live Controller Bot (HTTP API) চালু হচ্ছে...")
+run_async(load_all_sessions_async())
+bot.infinity_polling(skip_pending=True)
