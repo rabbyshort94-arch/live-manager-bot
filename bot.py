@@ -122,25 +122,48 @@ def send_auto_backup(uid, chat_id):
 
 def main_menu(uid):
     kb = InlineKeyboardMarkup()
-    kb.row(InlineKeyboardButton("🔴 Join Live Stream (লাইভে জয়েন)", callback_data="join_live"))
-    kb.row(InlineKeyboardButton("✋ Raise Hand (হাত তুলুন)", callback_data="raise_hand"), InlineKeyboardButton("🚪 Leave Live (বের হন)", callback_data="leave_live"))
-    kb.row(InlineKeyboardButton("📂 Add Session / Backup", callback_data="add_file"), InlineKeyboardButton("📱 Add Phone (নম্বর দিন)", callback_data="add_phone"))
-    kb.row(InlineKeyboardButton("📋 Saved Accounts (লিস্ট)", callback_data="list_acc"), InlineKeyboardButton("💾 Get Backup File", callback_data="backup_all"))
+    kb.row(InlineKeyboardButton("🔴 𝗝𝗼𝗶𝗻 𝗟𝗶𝘃𝗲 𝗦𝘁𝗿𝗲𝗮𝗺 🚀", callback_data="join_live"))
+    kb.row(
+        InlineKeyboardButton("✋ 𝗥𝗮𝗶𝘀𝗲 𝗛𝗮𝗻𝗱", callback_data="raise_hand"),
+        InlineKeyboardButton("🚪 𝗟𝗲𝗮𝘃𝗲 𝗟𝗶𝘃𝗲", callback_data="leave_live")
+    )
+    kb.row(
+        InlineKeyboardButton("📂 𝗔𝗱𝗱 𝗦𝗲𝘀𝘀𝗶𝗼𝗻", callback_data="add_file"),
+        InlineKeyboardButton("📱 𝗔𝗱𝗱 𝗣𝗵𝗼𝗻𝗲", callback_data="add_phone")
+    )
+    kb.row(
+        InlineKeyboardButton("📋 𝗠𝘆 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀", callback_data="list_acc"),
+        InlineKeyboardButton("💾 𝗕𝗮𝗰𝗸𝘂𝗽 𝗙𝗶𝗹𝗲", callback_data="backup_all")
+    )
     if uid == SUPER_ADMIN:
-        kb.row(InlineKeyboardButton("➕ Add User (ইউজার যোগ)", callback_data="admin_add_user"), InlineKeyboardButton("➖ Remove User (বাদ দিন)", callback_data="admin_del_user"))
-    kb.row(InlineKeyboardButton("❌ Cancel / Reset", callback_data="cancel_action"))
+        kb.row(
+            InlineKeyboardButton("👑 𝗔𝗱𝗱 𝗨𝘀𝗲𝗿", callback_data="admin_add_user"),
+            InlineKeyboardButton("🚫 𝗥𝗲𝗺𝗼𝘃𝗲 𝗨𝘀𝗲𝗿", callback_data="admin_del_user")
+        )
+    kb.row(InlineKeyboardButton("🔄 𝗥𝗲𝗳𝗿𝗲𝘀𝗵 / 𝗖𝗮𝗻𝗰𝗲𝗹", callback_data="cancel_action"))
     return kb
 
 @bot.message_handler(commands=['start'])
 def start_handler(message):
     uid = message.from_user.id
     if uid not in get_allowed_users():
-        return bot.reply_to(message, f"⛔ আপনার অনুমতি নেই!\nআপনার User ID: `{uid}`")
+        return bot.reply_to(message, f"⛔ *𝗔𝗰𝗰𝗲𝘀𝘀 𝗗𝗲𝗻𝗶𝗲𝗱!*\n\n🆔 𝗬𝗼𝘂𝗿 𝗜𝗗: `{uid}`\n📩 অনুমতির জন্য **Trader Rabby** এডমিনকে এই ID দিন।")
     user_state.pop(uid, None)
     run_async(load_sessions_for_user(uid))
     c_cnt = len(user_clients.get(uid, {}))
     l_cnt = len(user_calls.get(uid, []))
-    bot.reply_to(message, f"🎛 *Live Controller Panel*\n\n✅ আপনার অ্যাকাউন্ট: *{c_cnt} টি*\n🔊 লাইভে আছে: *{l_cnt} টি*", reply_markup=main_menu(uid))
+    panel_text = (
+        f"📈 **𝗧𝗥𝗔𝗗𝗘𝗥 𝗥𝗔𝗕𝗕𝗬 — 𝗟𝗜𝗩𝗘 𝗣𝗥𝗢** ⚡\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 **𝗨𝘀𝗲𝗿 𝗜𝗗:** `{uid}`\n"
+        f"💎 **𝗦𝗮𝘃𝗲𝗱 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀:** `{c_cnt} টি`\n"
+        f"📡 **𝗔𝗰𝘁𝗶𝘃𝗲 𝗶𝗻 𝗟𝗶𝘃𝗲:** `{l_cnt} টি`\n"
+        f"🟢 **𝗦𝗲𝗿𝘃𝗲𝗿 𝗦𝘁𝗮𝘁𝘂𝘀:** `Online 24/7`\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👇 *নিচের বাটন থেকে কন্ট্রোল করুন:*"
+    )
+    bot.reply_to(message, panel_text, reply_markup=main_menu(uid))
+
 
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
