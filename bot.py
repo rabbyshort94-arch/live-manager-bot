@@ -7,7 +7,8 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession, MemorySession
 from telethon.crypto import AuthKey
 from telethon.errors import SessionPasswordNeededError
-from telethon.tl.functions.phone import JoinGroupCallRequest, LeaveGroupCallRequest, EditGroupCallParticipantRequest
+from telethon.tl.functions.phone import JoinGroupCallRequest, LeaveGroupCallRequest, EditGroupCallParticipantRequest, CheckGroupCallRequest
+
 from telethon.tl.functions.channels import GetFullChannelRequest, JoinChannelRequest
 from telethon.tl.functions.messages import ImportChatInviteRequest
 from telethon.tl.types import DataJSON
@@ -436,8 +437,19 @@ def text_handler(message):
         else:
             bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন (যেমন: `10`):")
 
+async def keep_calls_alive():
+    while True:
+        await asyncio.sleep(15)
+        for uid, calls in list(user_calls.items()):
+            for client, c_obj, lbl in list(calls):
+                try:
+                    await client(CheckGroupCallRequest(call=c_obj, sources=[]))
+                except Exception:
+                    pass
+
 print("🚀 Multi-User Live Controller চালু হচ্ছে...")
 run_async(load_sessions_for_user(SUPER_ADMIN))
+asyncio.run_coroutine_threadsafe(keep_calls_alive(), telethon_loop)
 while True:
     try:
         bot.remove_webhook()
@@ -445,4 +457,3 @@ while True:
     except Exception as e:
         print(f"Polling retry: {e}")
         time.sleep(5)
-
