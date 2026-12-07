@@ -1,4 +1,4 @@
-import os, json, asyncio, random, threading, sqlite3, time
+import os, json, asyncio, random, threading, sqlite3, time, subprocess
 from http.server import SimpleHTTPRequestHandler
 from socketserver import TCPServer
 import telebot
@@ -7,11 +7,11 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession, MemorySession
 from telethon.crypto import AuthKey
 from telethon.errors import SessionPasswordNeededError
-from telethon.tl.functions.phone import JoinGroupCallRequest, LeaveGroupCallRequest, EditGroupCallParticipantRequest, CheckGroupCallRequest
-
+from telethon.tl.functions.phone import EditGroupCallParticipantRequest
 from telethon.tl.functions.channels import GetFullChannelRequest, JoinChannelRequest
 from telethon.tl.functions.messages import ImportChatInviteRequest
-from telethon.tl.types import DataJSON
+from pytgcalls import PyTgCalls
+from pytgcalls.types import MediaStream
 
 def run_dummy_server():
     port = int(os.environ.get("PORT", 10000))
@@ -19,7 +19,7 @@ def run_dummy_server():
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"Multi-User Live Controller is Running!")
+            self.wfile.write(b"Multi-User WebRTC Live Controller Running!")
     try:
         with TCPServer(("0.0.0.0", port), DummyHandler) as httpd:
             httpd.serve_forever()
@@ -47,9 +47,11 @@ def start_bg_loop(loop):
 threading.Thread(target=start_bg_loop, args=(telethon_loop,), daemon=True).start()
 
 def run_async(coro):
-    return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=60)
+    return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=90)
 
-user_clients, user_state, user_calls = {}, {}, {}
+user_clients = {}   # {uid: {label: client}}
+user_state = {}     # {uid: {...}}
+user_calls = {}     # {uid: [(client, c_obj, label, call_py, chat_id)]}
 
 def get_allowed_users():
     users = {SUPER_ADMIN}
@@ -133,7 +135,7 @@ def main_menu(uid):
 def start_handler(message):
     uid = message.from_user.id
     if uid not in get_allowed_users():
-        return bot.reply_to(message, f"⛔ আপনার অনুমতি নেই!\nআপনার User ID: `{uid}`\nঅনুমতির জন্য এডমিনকে এই ID দিন।")
+        return bot.reply_to(message, f"⛔ আপনার অনুমতি নেই!\nআপনার User ID: `{uid}`")
     user_state.pop(uid, None)
     run_async(load_sessions_for_user(uid))
     c_cnt = len(user_clients.get(uid, {}))
@@ -168,7 +170,7 @@ def callback_handler(call):
         for u in users:
             kb.row(InlineKeyboardButton(f"🗑 বাদ দিন: {u}", callback_data=f"rmuser_{u}"))
         kb.row(InlineKeyboardButton("🔙 মূল মেনু", callback_data="cancel_action"))
-        bot.edit_message_text("📋 অনুমোদিত ইউজার লিস্ট (বাদ দিতে ক্লিক করুন):", call.message.chat.id, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text("📋 অনুমোদিত ইউজার লিস্ট:", call.message.chat.id, call.message.message_id, reply_markup=kb)
 
     elif data.startswith("rmuser_") and uid == SUPER_ADMIN:
         target_u = int(data.replace("rmuser_", ""))
@@ -225,7 +227,7 @@ def callback_handler(call):
         user_state[uid] = {'step': 'waiting_group_link'}
         kb = InlineKeyboardMarkup()
         kb.row(InlineKeyboardButton("❌ Cancel", callback_data="cancel_action"))
-        bot.edit_message_text("🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন (প্রাইভেট হলে Invite Link দিন):", call.message.chat.id, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text("🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন:", call.message.chat.id, call.message.message_id, reply_markup=kb)
 
     elif data == "raise_hand":
         calls = user_calls.get(uid, [])
@@ -233,7 +235,8 @@ def callback_handler(call):
             return bot.answer_callback_query(call.id, "❌ কেউ লাইভে জয়েন নেই!", show_alert=True)
         async def do_raise():
             raised = 0
-            for client, c_obj, lbl in calls:
+            for item in calls:
+                client, c_obj = item[0], item[1]
                 try:
                     me = await client.get_me()
                     await client(EditGroupCallParticipantRequest(call=c_obj, participant=me, raise_hand=True))
@@ -249,9 +252,10 @@ def callback_handler(call):
             return bot.answer_callback_query(call.id, "❌ কেউ লাইভে নেই!", show_alert=True)
         async def do_leave():
             left = 0
-            for client, c_obj, lbl in calls:
+            for item in calls:
+                call_py, chat_id = item[3], item[4]
                 try:
-                    await client(LeaveGroupCallRequest(call=c_obj, source=random.randint(1000, 9999)))
+                    await call_py.leave_call(chat_id)
                     left += 1
                     await asyncio.sleep(0.3)
                 except Exception: pass
@@ -377,9 +381,10 @@ def text_handler(message):
         if message.text.strip().isdigit():
             cnt, link = int(message.text.strip()), state['link']
             user_state.pop(uid, None)
-            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে জয়েন হচ্ছে...")
+            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
-                from telethon.tl.functions.messages import ImportChatInviteRequest
+                if not os.path.exists("silence.mp3"):
+                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "5", "-q:a", "9", "-acodec", "libmp3lame", "silence.mp3", "-y"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
                 success = 0
                 last_err = ""
@@ -392,36 +397,18 @@ def text_handler(message):
                                 await client(ImportChatInviteRequest(inv_hash))
                             else:
                                 await client(JoinChannelRequest(link))
-                        except Exception:
-                            pass
+                        except Exception: pass
                         entity = await client.get_entity(link)
                         full = await client(GetFullChannelRequest(channel=entity))
                         c_obj = full.full_chat.call
-                        if not c_obj:
-                            return -1, "লাইভ চালু নেই"
-                        me = await client.get_me()
-                        ssrc_val = random.randint(100000000, 999999999)
-                        webrtc_json = json.dumps({
-                            "ufrag": f"u{random.randint(1000,9999)}",
-                            "pwd": f"p{random.randint(1000000000000000000000,9999999999999999999999)}",
-                            "fingerprints": [{
-                                "hash": "sha-256",
-                                "setup": "passive",
-                                "fingerprint": ":".join([f"{random.randint(0,255):02X}" for _ in range(32)])
-                            }],
-                            "ssrc": ssrc_val,
-                            "ssrc-groups": []
-                        })
-                        await client(JoinGroupCallRequest(
-                            call=c_obj,
-                            join_as=me,
-                            params=DataJSON(data=webrtc_json),
-                            muted=True,
-                            video_stopped=True
-                        ))
-                        user_calls[uid].append((client, c_obj, lbl))
+                        if not c_obj: return -1, "লাইভ চালু নেই"
+                        call_py = PyTgCalls(client)
+                        await call_py.start()
+                        await call_py.play(entity.id, MediaStream("silence.mp3"))
+                        await call_py.mute_stream(entity.id)
+                        user_calls[uid].append((client, c_obj, lbl, call_py, entity.id))
                         success += 1
-                        await asyncio.sleep(random.uniform(0.6, 1.3))
+                        await asyncio.sleep(random.uniform(0.8, 1.5))
                     except Exception as e:
                         last_err = str(e)
                         print(f"Join error ({lbl}): {e}")
@@ -433,23 +420,12 @@ def text_handler(message):
             elif res == 0:
                 bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
             else:
-                bot.edit_message_text(f"✅ *লাইভে জয়েন সম্পন্ন!*\n🔊 সফলভাবে ঢুকেছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
+                bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
         else:
             bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন (যেমন: `10`):")
 
-async def keep_calls_alive():
-    while True:
-        await asyncio.sleep(15)
-        for uid, calls in list(user_calls.items()):
-            for client, c_obj, lbl in list(calls):
-                try:
-                    await client(CheckGroupCallRequest(call=c_obj, sources=[]))
-                except Exception:
-                    pass
-
-print("🚀 Multi-User Live Controller চালু হচ্ছে...")
+print("🚀 Multi-User WebRTC Live Controller চালু হচ্ছে...")
 run_async(load_sessions_for_user(SUPER_ADMIN))
-asyncio.run_coroutine_threadsafe(keep_calls_alive(), telethon_loop)
 while True:
     try:
         bot.remove_webhook()
@@ -457,3 +433,4 @@ while True:
     except Exception as e:
         print(f"Polling retry: {e}")
         time.sleep(5)
+
