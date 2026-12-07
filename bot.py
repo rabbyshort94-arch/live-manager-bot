@@ -36,7 +36,7 @@ API_HASH = 'f5710177559d8d2fe3c8003dc2d63836'
 
 DB_FILE = "master_sessions.json"
 os.makedirs("sessions", exist_ok=True)
-bot = TelegramClient('controller_bot', API_ID, API_HASH).start(bot_token=BOT_TOKEN)
+bot = TelegramClient(MemorySession(), API_ID, API_HASH)
 
 active_clients = {}
 user_state = {}
@@ -76,7 +76,7 @@ async def load_all_sessions():
     updated = False
     for root, dirs, files in os.walk('.'):
         for file in sorted(files):
-            if file.endswith('.session') and file != 'controller_bot.session':
+            if file.endswith('.session'):
                 path = os.path.join(root, file)
                 label = file.replace('.session', '')
                 if label not in saved_data:
@@ -113,7 +113,7 @@ def main_menu():
 @bot.on(events.NewMessage(pattern='/start'))
 async def start_handler(event):
     if event.sender_id != ADMIN_ID:
-        return await event.reply("⛔ আপনি এই বটের এডমিন নন!")
+        return await event.reply(f"⛔ আপনি এডমিন নন! আপনার ID: `{event.sender_id}`")
     user_state.pop(event.sender_id, None)
     await load_all_sessions()
     await event.reply(f"🎛 **Rabby Live Controller Panel**\n\n✅ মোট অ্যাকাউন্ট: **{len(active_clients)} টি**\n🔊 লাইভে আছে: **{len(joined_calls)} টি**", buttons=main_menu())
