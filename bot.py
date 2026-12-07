@@ -19,7 +19,7 @@ def run_dummy_server():
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"Trader Rabby Pro Live & Vote Suite Running!")
+            self.wfile.write(b"Trader Rabby Pro Live & Vote Bot Running!")
     try:
         with TCPServer(("0.0.0.0", port), DummyHandler) as httpd:
             httpd.serve_forever()
@@ -118,80 +118,70 @@ def send_auto_backup(uid, chat_id):
         with open(path, "rb") as f:
             bot.send_document(chat_id, f, caption=f"📦 আপনার ব্যাকআপ ফাইল ({len(user_clients[uid])} টি অ্যাকাউন্ট)")
 
+class ColoredKeyboardButton(KeyboardButton):
+    def __init__(self, text, style=None):
+        super().__init__(text)
+        self.style = style
+    def to_dict(self):
+        d = super().to_dict()
+        if self.style:
+            d['style'] = self.style
+        return d
+
 def color_btn(text, style_name):
-    try:
-        return KeyboardButton(text, style=style_name)
-    except Exception:
-        return KeyboardButton(text)
+    return ColoredKeyboardButton(text, style=style_name)
 
 def colored_keyboard(uid):
     kb = ReplyKeyboardMarkup(resize_keyboard=True)
-    kb.row(color_btn("➕ Add Account", "primary"), color_btn("📋 My Accounts", "primary"))
+    kb.row(color_btn("➕ Add Account", "success"), color_btn("📋 My Accounts", "primary"))
     kb.row(color_btn("📥 Import Accounts", "primary"), color_btn("📤 Export Accounts", "primary"))
-    kb.row(color_btn("🚀 Join Live Now", "danger"), color_btn("🗳️ Auto Vote", "success"))
+    kb.row(color_btn("🚀 Join Live Now", "danger"), color_btn("🗳️ Auto Vote", "primary"))
     kb.row(color_btn("✋ Hand Raise All", "success"), color_btn("🔴 Leave Live", "danger"))
     if uid == SUPER_ADMIN:
-        kb.row(color_btn("👑 Add Client", "primary"), color_btn("🚫 Remove Client", "danger"))
+        kb.row(color_btn("👑 Add Client", "success"), color_btn("🚫 Remove Client", "danger"))
     return kb
 
-def inline_support_menu():
-    kb = InlineKeyboardMarkup()
-    kb.row(
-        InlineKeyboardButton("🔄 Refresh Status", callback_data="cancel_action"),
-        InlineKeyboardButton("💬 SMS / Contact @TrderRabby", url="https://t.me")
-    )
-    return kb
-
-@bot.message_handler(commands=['start'])
-def start_handler(message):
-    uid = message.from_user.id
+def send_dashboard(chat_id, uid):
     if uid not in get_allowed_users():
         kb_deny = InlineKeyboardMarkup()
-        kb_deny.row(InlineKeyboardButton("👑 Buy / SMS @TrderRabby 💎", url="https://t.me"))
-        return bot.reply_to(
-            message,
-            f"╔════════════════════════╗\n"
-            f"   ⛔ **𝗩𝗜𝗣 𝗔𝗖𝗖𝗘𝗦𝗦 𝗥𝗘𝗤𝗨𝗜𝗥𝗘𝗗** ⛔\n"
-            f"╚════════════════════════╝\n\n"
-            f"🆔 **𝗬𝗼𝘂𝗿 𝗨𝘀𝗲𝗿 𝗜𝗗:** `{uid}`\n"
-            f"🛡️ **𝗣𝗼𝘄𝗲𝗿𝗲𝗱 𝗕𝘆:** **𝗧𝗿𝗮𝗱𝗲𝗿 𝗥𝗮𝗯𝗯𝘆**\n"
-            f"👇 *অ্যাক্সেস নিতে নিচের বাটনে ক্লিক করে @TrderRabby-কে SMS দিন:*",
+        kb_deny.row(InlineKeyboardButton("💬 Contact / Buy @TrderRabby", url="https://t.me"))
+        return bot.send_message(
+            chat_id,
+            f"🔒 **TRADER RABBY — LICENSE REQUIRED**\n\n"
+            f"🆔 **Your User ID:** `{uid}`\n"
+            f"👤 **Admin Support:** @TrderRabby\n\n"
+            f"👇 *অ্যাক্সেস নিতে নিচের বাটনে ক্লিক করে @TrderRabby-কে আপনার ID দিন:*",
             reply_markup=kb_deny
         )
     user_state.pop(uid, None)
     run_async(load_sessions_for_user(uid))
     c_cnt = len(user_clients.get(uid, {}))
     l_cnt = len(user_calls.get(uid, []))
-    role_badge = "👑 Super Admin" if uid == SUPER_ADMIN else "💎 VIP Member"
+    role_badge = "Super Admin" if uid == SUPER_ADMIN else "VIP Client"
     panel_text = (
-        f"╔════════════════════════╗\n"
-        f"  👑 **𝗧𝗥𝗔𝗗𝗘𝗥 𝗥𝗔𝗕𝗕𝗬 𝗟𝗜𝗩𝗘 𝗣𝗥𝗢** 👑\n"
-        f"╚════════════════════════╝\n\n"
-        f"👤 **𝗨𝘀𝗲𝗿 𝗜𝗗:** `{uid}`\n"
-        f"🏅 **𝗦𝘁𝗮𝘁𝘂𝘀:** `{role_badge}`\n"
-        f"💼 **𝗦𝗮𝘃𝗲𝗱 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀:** `{c_cnt} টি`\n"
-        f"📡 **𝗟𝗶𝘃𝗲 𝗖𝗼𝗻𝗻𝗲𝗰𝘁𝗲𝗱:** `{l_cnt} টি`\n"
-        f"⚡ **𝗦𝗲𝗿𝘃𝗲𝗿:** `24/7 Ultra Fast Cloud`\n"
-        f"💬 **𝗦𝗠𝗦 / 𝗖𝗼𝗻𝘁𝗮𝗰𝘁:** @TrderRabby\n"
-        f"──────────────────────────\n"
-        f"🎛 *নিচের রঙিন বাটন থেকে অপশন সিলেক্ট করুন:*"
+        f"⚡ **TRADER RABBY — LIVE PRO**\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 **User ID:** `{uid}`\n"
+        f"🏅 **Account:** `{role_badge}`\n"
+        f"🗂 **Saved Sessions:** `{c_cnt} টি`\n"
+        f"📡 **Active in Live:** `{l_cnt} টি`\n"
+        f"🟢 **Server Status:** `Online (24/7)`\n"
+        f"💬 **Support / SMS:** @TrderRabby\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👇 *নিচের রঙিন বাটন থেকে অপশন সিলেক্ট করুন:*"
     )
-    bot.send_message(message.chat.id, panel_text, reply_markup=colored_keyboard(uid))
-    bot.send_message(message.chat.id, "📩 সরাসরি যোগাযোগ বা রিফ্রেশ করতে নিচে চাপুন:", reply_markup=inline_support_menu())
+    bot.send_message(chat_id, panel_text, reply_markup=colored_keyboard(uid))
+
+@bot.message_handler(commands=['start'])
+def start_handler(message):
+    send_dashboard(message.chat.id, message.from_user.id)
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
     if uid not in get_allowed_users():
         return bot.answer_callback_query(call.id, "⛔ অনুমতি নেই!", show_alert=True)
     data = call.data
-    if data == "cancel_action":
-        state = user_state.pop(uid, None)
-        if state and 'temp_client' in state:
-            try: run_async(state['temp_client'].disconnect())
-            except Exception: pass
-        bot.answer_callback_query(call.id, "✅ রিফ্রেশ ও বাতিল করা হয়েছে!")
-        start_handler(call.message)
-    elif data.startswith("rmuser_") and uid == SUPER_ADMIN:
+    if data.startswith("rmuser_") and uid == SUPER_ADMIN:
         target_u = int(data.replace("rmuser_", ""))
         users = get_allowed_users()
         users.discard(target_u)
