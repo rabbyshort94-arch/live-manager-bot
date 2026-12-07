@@ -74,7 +74,6 @@ def sqlite_to_string_session(db_path):
 async def load_all_sessions():
     saved_data = load_db()
     updated = False
-
     for root, dirs, files in os.walk('.'):
         for file in sorted(files):
             if file.endswith('.session') and file != 'controller_bot.session':
@@ -85,10 +84,8 @@ async def load_all_sessions():
                     if str_sess:
                         saved_data[label] = str_sess
                         updated = True
-
     if updated:
         save_db(saved_data)
-
     for label, str_sess in list(saved_data.items()):
         if label in active_clients:
             continue
@@ -102,11 +99,7 @@ async def load_all_sessions():
 
 async def send_auto_backup(chat_id):
     if os.path.exists(DB_FILE) and active_clients:
-        await bot.send_file(
-            chat_id,
-            DB_FILE,
-            caption=f"📦 **Auto Master Backup ({len(active_clients)} টি অ্যাকাউন্ট)**\nভবিষ্যতে কখনো সব ক্লিয়ার হলে শুধু এই ফাইলটি বটে পাঠিয়ে দিলেই এক ক্লিকে সব আইডি ফিরে আসবে!"
-        )
+        await bot.send_file(chat_id, DB_FILE, caption=f"📦 Auto Master Backup ({len(active_clients)} টি অ্যাকাউন্ট)")
 
 def main_menu():
     return [
@@ -121,24 +114,15 @@ def main_menu():
 async def start_handler(event):
     if event.sender_id != ADMIN_ID:
         return await event.reply("⛔ আপনি এই বটের এডমিন নন!")
-    
     user_state.pop(event.sender_id, None)
     await load_all_sessions()
-    text = (
-        f"🎛 **Rabby Live Controller Panel**\n\n"
-        f"✅ মোট সেভ করা সচল অ্যাকাউন্ট: **{len(active_clients)} টি**\n"
-        f"🔊 বর্তমানে লাইভে জয়েন আছে: **{len(joined_calls)} টি**\n\n"
-        f"*(নতুন `.session` ফাইল বা আগের `master_sessions.json` ব্যাকআপ ফাইল সরাসরি এখানে পাঠালেই অটোমেটিক সেভ হয়ে যাবে)*"
-    )
-    await event.reply(text, buttons=main_menu())
+    await event.reply(f"🎛 **Rabby Live Controller Panel**\n\n✅ মোট অ্যাকাউন্ট: **{len(active_clients)} টি**\n🔊 লাইভে আছে: **{len(joined_calls)} টি**", buttons=main_menu())
 
 @bot.on(events.CallbackQuery)
 async def callback_handler(event):
     if event.sender_id != ADMIN_ID:
         return await event.answer("⛔ অনুমতি নেই!", alert=True)
-
     data = event.data.decode('utf-8')
-
     if data == "cancel_action":
         state = user_state.pop(event.sender_id, None)
         if state and 'temp_client' in state:
@@ -147,91 +131,62 @@ async def callback_handler(event):
             except Exception:
                 pass
         await event.edit("✅ মূল মেনু:", buttons=main_menu())
-
     elif data == "add_file":
         user_state[event.sender_id] = {'step': 'waiting_session_file'}
-        await event.edit(
-            "📂 **ফোন থেকে সেশন যোগ বা এক ক্লিকে রিস্টোর করুন**\n\n"
-            "• নতুন অ্যাকাউন্ট যোগ করতে `.session` ফাইল পাঠান।\n"
-            "• সব অ্যাকাউন্ট একসাথে ফিরে পেতে আগের `master_sessions.json` ফাইলটি পাঠান।",
-            buttons=[[Button.inline("✅ Done / মূল মেনু", b"cancel_action")]]
-        )
-
+        await event.edit("📂 আপনার ফোনে থাকা `.session` ফাইল অথবা `master_sessions.json` ফাইলটি সরাসরি এখানে পাঠিয়ে দিন:", buttons=[[Button.inline("✅ Done", b"cancel_action")]])
     elif data == "add_phone":
         user_state[event.sender_id] = {'step': 'waiting_phone'}
-        await event.edit(
-            "📱 **ফোন নম্বর দিয়ে নতুন অ্যাকাউন্ট যোগ করুন**\n\nদেশের কোডসহ আপনার টেলিগ্রাম নম্বরটি লিখে পাঠান (যেমন: `+8801712345678`):",
-            buttons=[[Button.inline("❌ Cancel", b"cancel_action")]]
-        )
-
+        await event.edit("📱 দেশের কোডসহ ফোন নম্বর দিন (যেমন: `+8801712345678`):", buttons=[[Button.inline("❌ Cancel", b"cancel_action")]])
     elif data == "backup_all":
         await load_all_sessions()
         if os.path.exists(DB_FILE) and active_clients:
             await send_auto_backup(event.chat_id)
         else:
-            await event.answer("❌ ব্যাকআপ করার মতো কোনো অ্যাকাউন্ট নেই!", alert=True)
-
+            await event.answer("❌ ব্যাকআপ করার মতো অ্যাকাউন্ট নেই!", alert=True)
     elif data == "list_acc":
         await load_all_sessions()
         if not active_clients:
-            return await event.edit("❌ কোনো সেভ করা অ্যাকাউন্ট পাওয়া যায়নি!", buttons=main_menu())
-        
-        btns = []
-        for idx, label in enumerate(list(active_clients.keys())[:25], 1):
-            btns.append([Button.inline(f"🗑 {idx}. {label} (ডিলিট)", f"del_{label}".encode())])
-        btns.append([Button.inline("🔙 মূল মেনুতে ফিরুন", b"cancel_action")])
-        await event.edit(f"📋 **মোট সেভ করা অ্যাকাউন্ট: {len(active_clients)} টি**\n(ডিলিট করতে নামের ওপর ক্লিক করুন):", buttons=btns)
-
+            return await event.edit("❌ কোনো অ্যাকাউন্ট সেভ নেই!", buttons=main_menu())
+        btns = [[Button.inline(f"🗑 {i}. {lbl} (ডিলিট)", f"del_{lbl}".encode())] for i, lbl in enumerate(list(active_clients.keys())[:25], 1)]
+        btns.append([Button.inline("🔙 মূল মেনু", b"cancel_action")])
+        await event.edit(f"📋 **মোট অ্যাকাউন্ট: {len(active_clients)} টি**", buttons=btns)
     elif data.startswith("del_"):
-        label = data.replace("del_", "")
-        if label in active_clients:
+        lbl = data.replace("del_", "")
+        if lbl in active_clients:
             try:
-                await active_clients[label].disconnect()
+                await active_clients[lbl].disconnect()
             except Exception:
                 pass
-            del active_clients[label]
-        saved_data = load_db()
-        if label in saved_data:
-            del saved_data[label]
-            save_db(saved_data)
-        await event.answer(f"✅ {label} ডিলিট করা হয়েছে!", alert=True)
-        await event.edit(f"✅ `{label}` মুছে ফেলা হয়েছে। বর্তমান সচল অ্যাকাউন্ট: **{len(active_clients)} টি**", buttons=main_menu())
-
+            del active_clients[lbl]
+        saved = load_db()
+        if lbl in saved:
+            del saved[lbl]
+            save_db(saved)
+        await event.edit(f"✅ `{lbl}` ডিলিট হয়েছে। বর্তমান অ্যাকাউন্ট: **{len(active_clients)} টি**", buttons=main_menu())
     elif data == "join_live":
         await load_all_sessions()
         if not active_clients:
-            return await event.answer("❌ আগে কমপক্ষে ১টি সেশন অ্যাকাউন্ট যোগ করুন!", alert=True)
+            return await event.answer("❌ আগে অ্যাকাউন্ট যোগ করুন!", alert=True)
         user_state[event.sender_id] = {'step': 'waiting_group_link'}
-        await event.edit(
-            "🔗 **লাইভ স্ট্রিমের গ্রুপ/চ্যানেল লিংক দিন**\n\nযে গ্রুপে লাইভ চলছে তার লিংক (যেমন: `https://t.me` বা `@YourGroup`) লিখে পাঠান:",
-            buttons=[[Button.inline("❌ Cancel", b"cancel_action")]]
-        )
-
+        await event.edit("🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন (যেমন: `@YourGroup`):", buttons=[[Button.inline("❌ Cancel", b"cancel_action")]])
     elif data == "raise_hand":
         if not joined_calls:
-            return await event.answer("❌ বর্তমানে কোনো অ্যাকাউন্ট লাইভে জয়েন নেই!", alert=True)
-        
+            return await event.answer("❌ কেউ লাইভে জয়েন নেই!", alert=True)
         raised = 0
-        for client, call, label in joined_calls:
+        for client, call, lbl in joined_calls:
             try:
                 me = await client.get_me()
-                await client(EditGroupCallParticipantRequest(
-                    call=call,
-                    participant=me,
-                    raise_hand=True
-                ))
+                await client(EditGroupCallParticipantRequest(call=call, participant=me, raise_hand=True))
                 raised += 1
                 await asyncio.sleep(0.4)
             except Exception:
                 pass
-        await event.answer(f"✋ {raised} টি অ্যাকাউন্ট দিয়ে হাত তোলা হয়েছে!", alert=True)
-
+        await event.answer(f"✋ {raised} টি আইডি দিয়ে হাত তোলা হয়েছে!", alert=True)
     elif data == "leave_live":
         if not joined_calls:
-            return await event.answer("❌ কোনো অ্যাকাউন্ট লাইভে নেই!", alert=True)
-        
+            return await event.answer("❌ কেউ লাইভে নেই!", alert=True)
         left = 0
-        for client, call, label in joined_calls:
+        for client, call, lbl in joined_calls:
             try:
                 await client(LeaveGroupCallRequest(call=call, source=random.randint(1000, 9999)))
                 left += 1
@@ -239,19 +194,39 @@ async def callback_handler(event):
             except Exception:
                 pass
         joined_calls.clear()
-        await event.edit(f"🚪 **{left} টি অ্যাকাউন্ট** লাইভ থেকে বের হয়ে এসেছে।", buttons=main_menu())
+        await event.edit(f"🚪 **{left} টি অ্যাকাউন্ট** লাইভ থেকে বের হয়েছে।", buttons=main_menu())
 
 async def start_live_join(event, group_link, count_num):
-    all_list = list(active_clients.items())
-    selected = all_list[:count_num]
-    msg = await event.reply(f"⏳ **{len(selected)} টি অ্যাকাউন্ট** নিয়ে `{group_link}`-এর লাইভে জয়েন করার চেষ্টা চলছে...")
-    
+    selected = list(active_clients.items())[:count_num]
+    msg = await event.reply(f"⏳ **{len(selected)} টি অ্যাকাউন্ট** নিয়ে `{group_link}`-এর লাইভে জয়েন হচ্ছে...")
     success = 0
     joined_calls.clear()
-    for label, client in selected:
+    for lbl, client in selected:
         try:
             try:
                 await client(JoinChannelRequest(group_link))
             except Exception:
                 pass
+            entity = await client.get_entity(group_link)
+            full = await client(GetFullChannelRequest(channel=entity))
+            call = full.full_chat.call
+            if not call:
+                return await msg.edit("❌ এই গ্রুপে কোনো লাইভ চালু নেই!", buttons=main_menu())
+            me = await client.get_me()
+            dummy = DataJSON(data='{"ufrag":"test","pwd":"test","fingerprints":[],"ssrc":' + str(random.randint(100000, 999999)) + '}')
+            await client(JoinGroupCallRequest(call=call, join_as=me, params=dummy, muted=True, video_stopped=True))
+            joined_calls.append((client, call, lbl))
+            success += 1
+            await asyncio.sleep(random.uniform(0.5, 1.2))
+        except Exception:
+            pass
+    await msg.edit(f"✅ **লাইভে জয়েন সম্পন্ন!**\n🔊 সফলভাবে ঢুকেছে: **{success} টি অ্যাকাউন্ট**", buttons=main_menu())
 
+@bot.on(events.NewMessage)
+async def message_handler(event):
+    if event.sender_id != ADMIN_ID or (event.text and event.text.startswith('/')):
+        return
+    if event.document:
+        fname = event.file.name
+        if fname.endswith('.session'):
+            tpath = os.path.join("sessions", fname)
