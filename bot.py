@@ -398,15 +398,18 @@ def text_handler(message):
                             else:
                                 await client(JoinChannelRequest(link))
                         except Exception: pass
+                        await client.get_me()
                         entity = await client.get_entity(link)
                         full = await client(GetFullChannelRequest(channel=entity))
                         c_obj = full.full_chat.call
                         if not c_obj: return -1, "লাইভ চালু নেই"
+                        peer_id = int(f"-100{entity.id}") if not str(entity.id).startswith("-100") else int(entity.id)
                         call_py = PyTgCalls(client)
                         await call_py.start()
-                        await call_py.play(entity.id, MediaStream("silence.mp3"))
-                        await call_py.mute_stream(entity.id)
-                        user_calls[uid].append((client, c_obj, lbl, call_py, entity.id))
+                        await call_py.play(peer_id, MediaStream("silence.mp3"))
+                        await call_py.mute_stream(peer_id)
+                        user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
+
                         success += 1
                         await asyncio.sleep(random.uniform(0.8, 1.5))
                     except Exception as e:
