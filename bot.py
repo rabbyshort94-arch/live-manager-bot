@@ -119,10 +119,9 @@ def send_auto_backup(uid, chat_id):
     if os.path.exists(path) and user_clients.get(uid):
         with open(path, "rb") as f:
             bot.send_document(chat_id, f, caption=f"📦 আপনার ব্যাকআপ ফাইল ({len(user_clients[uid])} টি অ্যাকাউন্ট)")
-
 def main_menu(uid):
     kb = InlineKeyboardMarkup()
-    kb.row(InlineKeyboardButton("🔴 𝗝𝗼𝗶𝗻 𝗟𝗶𝘃𝗲 𝗦𝘁𝗿𝗲𝗮𝗺 🚀", callback_data="join_live"))
+    kb.row(InlineKeyboardButton("🚀 𝗝𝗢𝗜𝗡 𝗟𝗜𝗩𝗘 𝗦𝗧𝗥𝗘𝗔𝗠 🔴", callback_data="join_live"))
     kb.row(
         InlineKeyboardButton("✋ 𝗥𝗮𝗶𝘀𝗲 𝗛𝗮𝗻𝗱", callback_data="raise_hand"),
         InlineKeyboardButton("🚪 𝗟𝗲𝗮𝘃𝗲 𝗟𝗶𝘃𝗲", callback_data="leave_live")
@@ -132,35 +131,54 @@ def main_menu(uid):
         InlineKeyboardButton("📱 𝗔𝗱𝗱 𝗣𝗵𝗼𝗻𝗲", callback_data="add_phone")
     )
     kb.row(
-        InlineKeyboardButton("📋 𝗠𝘆 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀", callback_data="list_acc"),
-        InlineKeyboardButton("💾 𝗕𝗮𝗰𝗸𝘂𝗽 𝗙𝗶𝗹𝗲", callback_data="backup_all")
+        InlineKeyboardButton("🗂 𝗠𝘆 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀", callback_data="list_acc"),
+        InlineKeyboardButton("☁️ 𝗕𝗮𝗰𝗸𝘂𝗽 𝗙𝗶𝗹𝗲", callback_data="backup_all")
     )
     if uid == SUPER_ADMIN:
         kb.row(
             InlineKeyboardButton("👑 𝗔𝗱𝗱 𝗨𝘀𝗲𝗿", callback_data="admin_add_user"),
             InlineKeyboardButton("🚫 𝗥𝗲𝗺𝗼𝘃𝗲 𝗨𝘀𝗲𝗿", callback_data="admin_del_user")
         )
-    kb.row(InlineKeyboardButton("🔄 𝗥𝗲𝗳𝗿𝗲𝘀𝗵 / 𝗖𝗮𝗻𝗰𝗲𝗹", callback_data="cancel_action"))
+    kb.row(
+        InlineKeyboardButton("♻️ 𝗥𝗲𝗳𝗿𝗲𝘀𝗵", callback_data="cancel_action"),
+        InlineKeyboardButton("💎 𝗢𝘄𝗻𝗲𝗿: @TrderRabby", url="https://t.me")
+    )
     return kb
 
 @bot.message_handler(commands=['start'])
 def start_handler(message):
     uid = message.from_user.id
     if uid not in get_allowed_users():
-        return bot.reply_to(message, f"⛔ *𝗔𝗰𝗰𝗲𝘀𝘀 𝗗𝗲𝗻𝗶𝗲𝗱!*\n\n🆔 𝗬𝗼𝘂𝗿 𝗜𝗗: `{uid}`\n📩 অনুমতির জন্য **Trader Rabby** এডমিনকে এই ID দিন।")
+        kb_deny = InlineKeyboardMarkup()
+        kb_deny.row(InlineKeyboardButton("👑 𝗕𝘂𝘆 / 𝗖𝗼𝗻𝘁𝗮𝗰𝘁 @TrderRabby 💎", url="https://t.me"))
+        return bot.reply_to(
+            message,
+            f"╔════════════════════════╗\n"
+            f"   ⛔ **𝗩𝗜𝗣 𝗔𝗖𝗖𝗘𝗦𝗦 𝗥𝗘𝗤𝗨𝗜𝗥𝗘𝗗** ⛔\n"
+            f"╚════════════════════════╝\n\n"
+            f"🆔 **𝗬𝗼𝘂𝗿 𝗨𝘀𝗲𝗿 𝗜𝗗:** `{uid}`\n"
+            f"🛡️ **𝗣𝗼𝘄𝗲𝗿𝗲𝗱 𝗕𝘆:** **𝗧𝗿𝗮𝗱𝗲𝗿 𝗥𝗮𝗯𝗯𝘆**\n"
+            f"🔒 *এই প্রিমিয়াম বটটি শুধুমাত্র অনুমোদিত ভিআইপি মেম্বারদের জন্য।*\n\n"
+            f"👇 *অ্যাক্সেস নিতে নিচের বাটনে ক্লিক করে @TrderRabby-কে আপনার ID দিন:*",
+            reply_markup=kb_deny
+        )
     user_state.pop(uid, None)
     run_async(load_sessions_for_user(uid))
     c_cnt = len(user_clients.get(uid, {}))
     l_cnt = len(user_calls.get(uid, []))
+    role_badge = "👑 Super Admin" if uid == SUPER_ADMIN else "💎 VIP Member"
     panel_text = (
-        f"📈 **𝗧𝗥𝗔𝗗𝗘𝗥 𝗥𝗔𝗕𝗕𝗬 — 𝗟𝗜𝗩𝗘 𝗣𝗥𝗢** ⚡\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"╔════════════════════════╗\n"
+        f"  👑 **𝗧𝗥𝗔𝗗𝗘𝗥 𝗥𝗔𝗕𝗕𝗬 𝗟𝗜𝗩𝗘 𝗣𝗥𝗢** 👑\n"
+        f"╚════════════════════════╝\n\n"
         f"👤 **𝗨𝘀𝗲𝗿 𝗜𝗗:** `{uid}`\n"
-        f"💎 **𝗦𝗮𝘃𝗲𝗱 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀:** `{c_cnt} টি`\n"
-        f"📡 **𝗔𝗰𝘁𝗶𝘃𝗲 𝗶𝗻 𝗟𝗶𝘃𝗲:** `{l_cnt} টি`\n"
-        f"🟢 **𝗦𝗲𝗿𝘃𝗲𝗿 𝗦𝘁𝗮𝘁𝘂𝘀:** `Online 24/7`\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"👇 *নিচের বাটন থেকে কন্ট্রোল করুন:*"
+        f"🏅 **𝗦𝘁𝗮𝘁𝘂𝘀:** `{role_badge}`\n"
+        f"💼 **𝗦𝗮𝘃𝗲𝗱 𝗔𝗰𝗰𝗼𝘂𝗻𝘁𝘀:** `{c_cnt} টি`\n"
+        f"📡 **𝗟𝗶𝘃𝗲 𝗖𝗼𝗻𝗻𝗲𝗰𝘁𝗲𝗱:** `{l_cnt} টি`\n"
+        f"⚡ **𝗦𝗲𝗿𝘃𝗲𝗿:** `24/7 Ultra Fast Cloud`\n"
+        f"🛡️ **𝗢𝗳𝗳𝗶𝗰𝗶𝗮𝗹 𝗦𝘂𝗽𝗽𝗼𝗿𝘁:** @TrderRabby\n"
+        f"──────────────────────────\n"
+        f"🎛 *নিচের কন্ট্রোল প্যানেল থেকে অপশন সিলেক্ট করুন:*"
     )
     bot.reply_to(message, panel_text, reply_markup=main_menu(uid))
 
