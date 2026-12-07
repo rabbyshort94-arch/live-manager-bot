@@ -9,6 +9,7 @@ from telethon.crypto import AuthKey
 from telethon.errors import SessionPasswordNeededError
 from telethon.tl.functions.phone import JoinGroupCallRequest, LeaveGroupCallRequest, EditGroupCallParticipantRequest
 from telethon.tl.functions.channels import GetFullChannelRequest, JoinChannelRequest
+from telethon.tl.functions.messages import ImportChatInviteRequest
 from telethon.tl.types import DataJSON
 
 def run_dummy_server():
@@ -47,9 +48,7 @@ threading.Thread(target=start_bg_loop, args=(telethon_loop,), daemon=True).start
 def run_async(coro):
     return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=60)
 
-user_clients = {}   # {uid: {label: client}}
-user_state = {}     # {uid: {...}}
-user_calls = {}     # {uid: [(client, call, label)]}
+user_clients, user_state, user_calls = {}, {}, {}
 
 def get_allowed_users():
     users = {SUPER_ADMIN}
@@ -158,7 +157,7 @@ def callback_handler(call):
         user_state[uid] = {'step': 'waiting_new_user_id'}
         kb = InlineKeyboardMarkup()
         kb.row(InlineKeyboardButton("❌ Cancel", callback_data="cancel_action"))
-        bot.edit_message_text("👤 যাকে বট চালাতে দেবেন তার সংখ্যার **Telegram User ID** লিখে পাঠান (যেমন: `5842910432`):", call.message.chat.id, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text("👤 যাকে বট চালাতে দেবেন তার সংখ্যার **Telegram User ID** লিখে পাঠান:", call.message.chat.id, call.message.message_id, reply_markup=kb)
 
     elif data == "admin_del_user" and uid == SUPER_ADMIN:
         users = [u for u in get_allowed_users() if u != SUPER_ADMIN]
@@ -225,7 +224,7 @@ def callback_handler(call):
         user_state[uid] = {'step': 'waiting_group_link'}
         kb = InlineKeyboardMarkup()
         kb.row(InlineKeyboardButton("❌ Cancel", callback_data="cancel_action"))
-        bot.edit_message_text("🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন (যেমন: `@YourGroup`):", call.message.chat.id, call.message.message_id, reply_markup=kb)
+        bot.edit_message_text("🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন (প্রাইভেট হলে Invite Link দিন):", call.message.chat.id, call.message.message_id, reply_markup=kb)
 
     elif data == "raise_hand":
         calls = user_calls.get(uid, [])
@@ -379,28 +378,59 @@ def text_handler(message):
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে জয়েন হচ্ছে...")
             async def join_calls():
+                from telethon.tl.functions.messages import ImportChatInviteRequest
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
                 success = 0
+                last_err = ""
                 user_calls[uid] = []
                 for lbl, client in selected:
                     try:
-                        try: await client(JoinChannelRequest(link))
-                        except Exception: pass
+                        try:
+                            if "+" in link or "joinchat/" in link:
+                                inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
+                                await client(ImportChatInviteRequest(inv_hash))
+                            else:
+                                await client(JoinChannelRequest(link))
+                        except Exception:
+                            pass
                         entity = await client.get_entity(link)
                         full = await client(GetFullChannelRequest(channel=entity))
                         c_obj = full.full_chat.call
-                        if not c_obj: return -1
+                        if not c_obj:
+                            return -1, "লাইভ চালু নেই"
                         me = await client.get_me()
-                        dummy = DataJSON(data='{"ufrag":"test","pwd":"test","fingerprints":[],"ssrc":' + str(random.randint(100000, 999999)) + '}')
-                        await client(JoinGroupCallRequest(call=c_obj, join_as=me, params=dummy, muted=True, video_stopped=True))
+                        ssrc_val = random.randint(100000000, 999999999)
+                        webrtc_json = json.dumps({
+                            "ufrag": f"u{random.randint(1000,9999)}",
+                            "pwd": f"p{random.randint(1000000000000000000000,9999999999999999999999)}",
+                            "fingerprints": [{
+                                "hash": "sha-256",
+                                "setup": "passive",
+                                "fingerprint": ":".join([f"{random.randint(0,255):02X}" for _ in range(32)])
+                            }],
+                            "ssrc": ssrc_val,
+                            "ssrc-groups": []
+                        })
+                        await client(JoinGroupCallRequest(
+                            call=c_obj,
+                            join_as=me,
+                            params=DataJSON(data=webrtc_json),
+                            muted=True,
+                            video_stopped=True
+                        ))
                         user_calls[uid].append((client, c_obj, lbl))
                         success += 1
-                        await asyncio.sleep(random.uniform(0.5, 1.2))
-                    except Exception: pass
-                return success
-            res = run_async(join_calls())
+                        await asyncio.sleep(random.uniform(0.6, 1.3))
+                    except Exception as e:
+                        last_err = str(e)
+                        print(f"Join error ({lbl}): {e}")
+                return success, last_err
+
+            res, err_msg = run_async(join_calls())
             if res == -1:
                 bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
+            elif res == 0:
+                bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
             else:
                 bot.edit_message_text(f"✅ *লাইভে জয়েন সম্পন্ন!*\n🔊 সফলভাবে ঢুকেছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id, reply_markup=main_menu(uid))
         else:
