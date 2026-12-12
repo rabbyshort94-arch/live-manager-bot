@@ -28,8 +28,9 @@ def run_dummy_server():
 
 threading.Thread(target=run_dummy_server, daemon=True).start()
 
-BOT_TOKEN = "9275479682:AAEHPZE4jnyq-5DTGFE-bbSVET1DRY0KjHc"
-SUPER_ADMIN = 9103804285
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "8275479682:AAEHPZL4dnyq-SDTGFL-bbSVETIDRYUKjHc")
+SUPER_ADMIN = int(os.environ.get("SUPER_ADMIN", 9103804285))
+
 API_ID = 39646061
 API_HASH = 'f5710177559d8d2fe3c8003dc2d63836'
 
