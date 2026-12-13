@@ -473,7 +473,7 @@ def text_handler(message):
                 elif res == 0: bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id)
                 else: bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id)
 else:
-            bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন:")
+                bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন:")
 
 print("🚀 Trader Rabby Colored UI & Vote Bot চালু হচ্ছে...")
 run_async(load_sessions_for_user(SUPER_ADMIN))
