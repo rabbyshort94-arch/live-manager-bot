@@ -428,12 +428,12 @@ def text_handler(message):
             cnt, link = int(txt), state['link']
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
-        async def join_calls():
+                   async def join_calls():
                 if not os.path.exists("silence.mp3"):
-                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", "-b:a", "16k", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
                 user_calls[uid] = []
-                sem = asyncio.Semaphore(5)
+                sem = asyncio.Semaphore(3)
 
                 async def join_one(lbl, client):
                     async with sem:
@@ -454,8 +454,7 @@ def text_handler(message):
                             peer_id = int(f"-100{entity.id}") if not str(entity.id).startswith("-100") else int(entity.id)
                             call_py = PyTgCalls(client)
                             await call_py.start()
-                            await call_py.play(peer_id, MediaStream("silence.mp3", audio_parameters=MediaStream.AudioQuality.LOW))
-                            await call_py.mute_stream(peer_id)
+                            await call_py.play(peer_id, MediaStream("silence.mp3"))
                             user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
                             return 1, ""
                         except Exception as e:
@@ -467,6 +466,7 @@ def text_handler(message):
                 if success == 0 and any(r[0] == -1 for r in results):
                     return -1, "লাইভ চালু নেই"
                 return success, last_err
+ 
 
                 res, err_msg = run_async(join_calls())
                 if res == -1: bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id)
