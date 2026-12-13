@@ -428,7 +428,7 @@ def text_handler(message):
             cnt, link = int(txt), state['link']
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
-                        async def join_calls():
+        async def join_calls():
                 if not os.path.exists("silence.mp3"):
                     subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", "-b:a", "16k", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
