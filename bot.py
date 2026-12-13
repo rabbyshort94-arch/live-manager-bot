@@ -429,11 +429,11 @@ def text_handler(message):
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
-            if not os.path.exists("silence.mp3"):
-                subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            selected = list(user_clients.get(uid, {}).items())[:cnt]
-            user_calls[uid] = []
-            sem = asyncio.Semaphore(3)
+                if not os.path.exists("silence.mp3"):
+                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                selected = list(user_clients.get(uid, {}).items())[:cnt]
+                user_calls[uid] = []
+                sem = asyncio.Semaphore(3)
 
         async def join_one(lbl, client):
             async with sem:
