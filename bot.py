@@ -428,44 +428,39 @@ def text_handler(message):
             cnt, link = int(txt), state['link']
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
-            async def join_calls():
-                if not os.path.exists("silence.mp3"):
-                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                selected = list(user_clients.get(uid, {}).items())[:cnt]
-                user_calls[uid] = []
-                sem = asyncio.Semaphore(3)
+                        async def join_calls():
+                    if not os.path.exists("silence.mp3"):
+                        subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    selected = list(user_clients.get(uid, {}).items())[:cnt]
+                    user_calls[uid] = []
+                    success = 0
+                    last_err = ""
+                    for lbl, client in selected:
+                        try:
+                            try:
+                                if "+" in link or "joinchat/" in link:
+                                    inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
+                                    await client(ImportChatInviteRequest(inv_hash))
+                                else:
+                                    await client(JoinChannelRequest(link))
+                            except Exception:
+                                pass
+                            entity = await client.get_entity(link)
+                            full = await client(GetFullChannelRequest(channel=entity))
+                            c_obj = full.full_chat.call
+                            if not c_obj:
+                                return -1, "লাইভ চালু নেই"
+                            peer_id = int(f"-100{entity.id}") if not str(entity.id).startswith("-100") else int(entity.id)
+                            call_py = PyTgCalls(client)
+                            await call_py.start()
+                            await call_py.play(peer_id, MediaStream("silence.mp3"))
+                            user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
+                            success += 1
+                            await asyncio.sleep(0.2)
+                        except Exception as e:
+                            last_err = str(e)
+                    return success, last_err
 
-        async def join_one(lbl, client):
-            async with sem:
-                try:
-                    try:
-                        if "+" in link or "joinchat/" in link:
-                            inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
-                            await client(ImportChatInviteRequest(inv_hash))
-                        else:
-                            await client(JoinChannelRequest(link))
-                    except Exception:
-                        pass
-                    entity = await client.get_entity(link)
-                    full = await client(GetFullChannelRequest(channel=entity))
-                    c_obj = full.full_chat.call
-                    if not c_obj:
-                        return -1, "লাইভ চালু নেই"
-                    peer_id = int(f"-100{entity.id}") if not str(entity.id).startswith("-100") else int(entity.id)
-                    call_py = PyTgCalls(client)
-                    await call_py.start()
-                    await call_py.play(peer_id, MediaStream("silence.mp3"))
-                    user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
-                    return 1, ""
-                except Exception as e:
-                    return 0, str(e)
-
-            results = await asyncio.gather(*(join_one(lbl, client) for lbl, client in selected))
-            success = sum(r[0] for r in results if r[0] == 1)
-            last_err = next((r[1] for r in results if r[0] != 1 and r[1]), "")
-            if success == 0 and any(r[0] == -1 for r in results):
-                return -1, "লাইভ চালু নেই"
-            return success, last_err
  
 
             res, err_msg = run_async(join_calls())
