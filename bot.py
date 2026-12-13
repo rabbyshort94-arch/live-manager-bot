@@ -469,9 +469,9 @@ def text_handler(message):
                 return success, last_err
 
                 res, err_msg = run_async(join_calls())
-            if res == -1: bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id)
-            elif res == 0: bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id)
-            else: bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id)
+                if res == -1: bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id)
+                elif res == 0: bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id)
+                else: bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id)
         else:
             bot.reply_to(message, "⚠️ শুধু সংখ্যা লিখুন:")
 
