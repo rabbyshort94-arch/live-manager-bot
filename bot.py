@@ -455,13 +455,7 @@ def text_handler(message):
                 except Exception as e:
                     return 0, str(e)
 
-                dummy_params = DataJSON(data=json.dumps({
-                    "ufrag": "live", "pwd": "livepassword123456789012",
-                    "fingerprints": [{"hash": "sha-256", "setup": "active", "fingerprint": "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"}],
-                    "ssrc": 12345678
-                }))
-
-                sem = asyncio.Semaphore(5)
+                    sem = asyncio.Semaphore(5)
                 async def join_one(lbl, client):
                     async with sem:
                         try:
@@ -474,10 +468,16 @@ def text_handler(message):
                             except Exception:
                                 pass
                             me = await client.get_me()
+                            uniq_params = DataJSON(data=json.dumps({
+                                "ufrag": f"live{random.randint(1000,9999)}",
+                                "pwd": f"livepassword{random.randint(100000000000,999999999999)}",
+                                "fingerprints": [{"hash": "sha-256", "setup": "active", "fingerprint": "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"}],
+                                "ssrc": random.randint(10000000, 2147483647)
+                            }))
                             await client(JoinGroupCallRequest(
                                 call=c_obj,
                                 join_as=me,
-                                params=dummy_params,
+                                params=uniq_params,
                                 muted=True,
                                 video_stopped=True
                             ))
@@ -485,6 +485,9 @@ def text_handler(message):
                             return 1, ""
                         except Exception as e:
                             return 0, str(e)
+
+
+             
 
                 results = await asyncio.gather(*(join_one(lbl, client) for lbl, client in selected))
                 success = sum(r[0] for r in results if r[0] == 1)
