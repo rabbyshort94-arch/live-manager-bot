@@ -429,9 +429,8 @@ def text_handler(message):
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
-                import json
-                from telethon.tl.functions.phone import JoinGroupCallRequest
-                from telethon.tl.types import DataJSON
+                if not os.path.exists("silence.mp3"):
+                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
                 user_calls[uid] = []
                 if not selected:
@@ -455,7 +454,7 @@ def text_handler(message):
                 except Exception as e:
                     return 0, str(e)
 
-                    sem = asyncio.Semaphore(5)
+                sem = asyncio.Semaphore(2)
                 async def join_one(lbl, client):
                     async with sem:
                         try:
@@ -467,27 +466,17 @@ def text_handler(message):
                                     await client(JoinChannelRequest(link))
                             except Exception:
                                 pass
-                            me = await client.get_me()
-                            uniq_params = DataJSON(data=json.dumps({
-                                "ufrag": f"live{random.randint(1000,9999)}",
-                                "pwd": f"livepassword{random.randint(100000000000,999999999999)}",
-                                "fingerprints": [{"hash": "sha-256", "setup": "active", "fingerprint": "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"}],
-                                "ssrc": random.randint(10000000, 2147483647)
-                            }))
-                            await client(JoinGroupCallRequest(
-                                call=c_obj,
-                                join_as=me,
-                                params=uniq_params,
-                                muted=True,
-                                video_stopped=True
-                            ))
-                            user_calls[uid].append((client, c_obj, lbl, None, peer_id))
+                            call_py = PyTgCalls(client)
+                            await call_py.start()
+                            await call_py.play(peer_id, MediaStream("silence.mp3"))
+                            try:
+                                await call_py.mute_stream(peer_id)
+                            except Exception:
+                                pass
+                            user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
                             return 1, ""
                         except Exception as e:
                             return 0, str(e)
-
-
-             
 
                 results = await asyncio.gather(*(join_one(lbl, client) for lbl, client in selected))
                 success = sum(r[0] for r in results if r[0] == 1)
@@ -508,4 +497,3 @@ while True:
     except Exception as e:
         print(f"Polling retry: {e}")
         time.sleep(5)
-
