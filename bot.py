@@ -48,7 +48,8 @@ def start_bg_loop(loop):
 threading.Thread(target=start_bg_loop, args=(telethon_loop,), daemon=True).start()
 
 def run_async(coro):
-    return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=90)
+    return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=600)
+
 
 user_clients, user_state, user_calls = {}, {}, {}
 
