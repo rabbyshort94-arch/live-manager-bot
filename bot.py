@@ -11,7 +11,8 @@ from telethon.tl.functions.phone import EditGroupCallParticipantRequest
 from telethon.tl.functions.channels import GetFullChannelRequest, JoinChannelRequest
 from telethon.tl.functions.messages import ImportChatInviteRequest, SendVoteRequest
 from pytgcalls import PyTgCalls
-from pytgcalls.types import MediaStream
+from pytgcalls.types import MediaStream, GroupCallConfig
+
 
 def run_dummy_server():
     port = int(os.environ.get("PORT", 10000))
@@ -428,7 +429,7 @@ def text_handler(message):
         if txt.isdigit():
             cnt, link = int(txt), state['link']
             user_state.pop(uid, None)
-            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
+            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে রিয়েল গতিতে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
                 if not os.path.exists("silence.mp3"):
                     subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -455,33 +456,31 @@ def text_handler(message):
                 except Exception as e:
                     return 0, str(e)
 
-                sem = asyncio.Semaphore(2)
-                async def join_one(lbl, client):
-                    async with sem:
+                success = 0
+                last_err = ""
+                for lbl, client in selected:
+                    try:
                         try:
-                            try:
-                                if "+" in link or "joinchat/" in link:
-                                    inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
-                                    await client(ImportChatInviteRequest(inv_hash))
-                                else:
-                                    await client(JoinChannelRequest(link))
-                            except Exception:
-                                pass
-                            call_py = PyTgCalls(client)
-                            await call_py.start()
-                            await call_py.play(peer_id, MediaStream("silence.mp3"))
-                            try:
-                                await call_py.mute_stream(peer_id)
-                            except Exception:
-                                pass
-                            user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
-                            return 1, ""
-                        except Exception as e:
-                            return 0, str(e)
+                            if "+" in link or "joinchat/" in link:
+                                inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
+                                await client(ImportChatInviteRequest(inv_hash))
+                            else:
+                                await client(JoinChannelRequest(link))
+                        except Exception:
+                            pass
+                       
+                        call_py = PyTgCalls(client)
+                        await call_py.start()
+                        await call_py.play(peer_id, config=GroupCallConfig(auto_start=False))
+                        user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
+                        success += 1
+                        await asyncio.sleep(0.7)
 
-                results = await asyncio.gather(*(join_one(lbl, client) for lbl, client in selected))
-                success = sum(r[0] for r in results if r[0] == 1)
-                last_err = next((r[1] for r in results if r[0] != 1 and r[1]), "")
+                        
+                     
+                       
+                    except Exception as e:
+                        last_err = str(e)
                 return success, last_err
 
             res, err_msg = run_async(join_calls())
