@@ -6,10 +6,10 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeybo
 from telethon import TelegramClient
 from telethon.sessions import StringSession, MemorySession
 from telethon.crypto import AuthKey
-from telethon.errors import SessionPasswordNeededError
+from telethon.errors import SessionPasswordNeededError, UserAlreadyParticipantError
 from telethon.tl.functions.phone import EditGroupCallParticipantRequest
 from telethon.tl.functions.channels import GetFullChannelRequest, JoinChannelRequest
-from telethon.tl.functions.messages import ImportChatInviteRequest, SendVoteRequest
+from telethon.tl.functions.messages import ImportChatInviteRequest, CheckChatInviteRequest, SendVoteRequest
 from pytgcalls import PyTgCalls
 from pytgcalls.types import MediaStream, GroupCallConfig
 
@@ -106,6 +106,11 @@ async def load_sessions_for_user(uid):
     saved_data = load_user_db(uid)
     for label, str_sess in list(saved_data.items()):
         if label in user_clients[uid]:
+            try:
+                if not user_clients[uid][label].is_connected():
+                    await user_clients[uid][label].connect()
+            except Exception:
+                pass
             continue
         client = TelegramClient(StringSession(str_sess), API_ID, API_HASH, device_model="Samsung Galaxy S24", system_version="Android 14")
         try:
@@ -114,6 +119,32 @@ async def load_sessions_for_user(uid):
                 user_clients[uid][label] = client
         except Exception:
             pass
+
+async def join_and_get_entity(client, raw_link):
+    if not client.is_connected():
+        await client.connect()
+    clean_link = raw_link.strip().split("?")[0].rstrip("/")
+    if "+" in clean_link or "joinchat/" in clean_link:
+        inv_hash = clean_link.split("+")[-1].split("joinchat/")[-1].strip("/")
+        try:
+            res = await client(ImportChatInviteRequest(inv_hash))
+            if hasattr(res, "chats") and res.chats:
+                return res.chats[0]
+        except UserAlreadyParticipantError:
+            pass
+        except Exception:
+            pass
+        chk = await client(CheckChatInviteRequest(inv_hash))
+        if hasattr(chk, "chat"):
+            return chk.chat
+        return await client.get_entity(clean_link)
+    else:
+        target = clean_link.replace("https://t.me", "").replace("http://t.me", "").replace("@", "").strip("/")
+        try:
+            await client(JoinChannelRequest(target))
+        except Exception:
+            pass
+        return await client.get_entity(target)
 
 def send_auto_backup(uid, chat_id):
     path = get_user_db_path(uid)
@@ -178,6 +209,7 @@ def send_dashboard(chat_id, uid):
 @bot.message_handler(commands=['start'])
 def start_handler(message):
     send_dashboard(message.chat.id, message.from_user.id)
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback_handler(call):
     uid = call.from_user.id
@@ -263,12 +295,12 @@ def text_handler(message):
         run_async(load_sessions_for_user(uid))
         if not user_clients.get(uid): return bot.reply_to(message, "❌ আগে অ্যাকাউন্ট যোগ করুন!")
         user_state[uid] = {'step': 'waiting_group_link'}
-        return bot.reply_to(message, "🔗 যে গ্রুপে লাইভ চলছে তার লিংক বা ইউজারনেম দিন:")
+        return bot.reply_to(message, "🔗 যে গ্রুপে লাইভ চলছে তার পাবলিক বা প্রাইভেট লিংক দিন:")
     elif txt == "🗳️ Auto Vote":
         run_async(load_sessions_for_user(uid))
         if not user_clients.get(uid): return bot.reply_to(message, "❌ আগে অ্যাকাউন্ট যোগ করুন!")
         user_state[uid] = {'step': 'waiting_poll_link'}
-        return bot.reply_to(message, "🗳️ যে পোল (Poll)-এ ভোট দেবেন তার পোস্ট লিংকটি দিন (যেমন: `https://t.me`):")
+        return bot.reply_to(message, "🗳️ যে পোল (Poll)-এ ভোট দেবেন তার পোস্ট লিংকটি দিন:")
     elif txt == "✋ Hand Raise All":
         calls = user_calls.get(uid, [])
         if not calls: return bot.reply_to(message, "❌ কেউ লাইভে জয়েন নেই!")
@@ -277,6 +309,7 @@ def text_handler(message):
             for item in calls:
                 client, c_obj = item[0], item[1]
                 try:
+                    if not client.is_connected(): await client.connect()
                     me = await client.get_me()
                     await client(EditGroupCallParticipantRequest(call=c_obj, participant=me, raise_hand=True))
                     raised += 1
@@ -401,6 +434,7 @@ def text_handler(message):
                 voted, last_e = 0, ""
                 for lbl, client in selected:
                     try:
+                        if not client.is_connected(): await client.connect()
                         try: await client(JoinChannelRequest(chat_ref))
                         except Exception: pass
                         peer = await client.get_entity(chat_ref)
@@ -429,7 +463,7 @@ def text_handler(message):
         if txt.isdigit():
             cnt, link = int(txt), state['link']
             user_state.pop(uid, None)
-            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে `{link}`-এর লাইভে রিয়েল গতিতে স্থায়ীভাবে জয়েন হচ্ছে...")
+            wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
                 if not os.path.exists("silence.mp3"):
                     subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -439,15 +473,7 @@ def text_handler(message):
                     return 0, "কোনো অ্যাকাউন্ট নেই"
                 first_client = selected[0][1]
                 try:
-                    if "+" in link or "joinchat/" in link:
-                        inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
-                        await first_client(ImportChatInviteRequest(inv_hash))
-                    else:
-                        await first_client(JoinChannelRequest(link))
-                except Exception:
-                    pass
-                try:
-                    entity = await first_client.get_entity(link)
+                    entity = await join_and_get_entity(first_client, link)
                     full = await first_client(GetFullChannelRequest(channel=entity))
                     c_obj = full.full_chat.call
                     if not c_obj:
@@ -460,25 +486,13 @@ def text_handler(message):
                 last_err = ""
                 for lbl, client in selected:
                     try:
-                        try:
-                            if "+" in link or "joinchat/" in link:
-                                inv_hash = link.split("+")[-1].split("joinchat/")[-1].replace("/", "")
-                                await client(ImportChatInviteRequest(inv_hash))
-                            else:
-                                await client(JoinChannelRequest(link))
-                        except Exception:
-                            pass
-                       
+                        await join_and_get_entity(client, link)
                         call_py = PyTgCalls(client)
                         await call_py.start()
                         await call_py.play(peer_id, config=GroupCallConfig(auto_start=False))
                         user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
                         success += 1
                         await asyncio.sleep(0.7)
-
-                        
-                     
-                       
                     except Exception as e:
                         last_err = str(e)
                 return success, last_err
