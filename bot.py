@@ -13,7 +13,6 @@ from telethon.tl.functions.messages import ImportChatInviteRequest, CheckChatInv
 from pytgcalls import PyTgCalls
 from pytgcalls.types import MediaStream, GroupCallConfig
 
-
 def run_dummy_server():
     port = int(os.environ.get("PORT", 10000))
     class DummyHandler(SimpleHTTPRequestHandler):
@@ -51,8 +50,7 @@ threading.Thread(target=start_bg_loop, args=(telethon_loop,), daemon=True).start
 def run_async(coro):
     return asyncio.run_coroutine_threadsafe(coro, telethon_loop).result(timeout=600)
 
-
-user_clients, user_state, user_calls = {}, {}, {}
+user_clients, user_state, user_calls, active_live_jobs = {}, {}, {}, {}
 
 def get_allowed_users():
     users = {SUPER_ADMIN}
@@ -139,12 +137,59 @@ async def join_and_get_entity(client, raw_link):
             return chk.chat
         return await client.get_entity(clean_link)
     else:
-        target = clean_link.replace("https://t.me", "").replace("http://t.me", "").replace("@", "").strip("/")
+        target = clean_link.replace("https://t.me/", "").replace("http://t.me", "").replace("@", "").strip("/")
         try:
             await client(JoinChannelRequest(target))
         except Exception:
             pass
         return await client.get_entity(target)
+
+def ensure_silence_file():
+    if not os.path.exists("silence.mp3"):
+        subprocess.run(
+            ["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "5", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+
+async def single_account_join(client, link, peer_id, c_obj):
+    await join_and_get_entity(client, link)
+    call_py = PyTgCalls(client)
+    await call_py.start()
+    await call_py.play(
+        peer_id,
+        MediaStream("silence.mp3", video_flags=MediaStream.Flags.IGNORE),
+        config=GroupCallConfig(auto_start=False)
+    )
+    try:
+        me = await client.get_me()
+        await client(EditGroupCallParticipantRequest(call=c_obj, participant=me, muted=True))
+    except Exception:
+        pass
+    return call_py
+
+async def keep_alive_worker():
+    while True:
+        await asyncio.sleep(12)
+        for uid, job in list(active_live_jobs.items()):
+            if not job.get("active"):
+                continue
+            link = job["link"]
+            peer_id = job["peer_id"]
+            c_obj = job["c_obj"]
+            selected = job["selected"]
+            joined_labels = {item[2] for item in user_calls.get(uid, [])}
+            for lbl, client in selected:
+                if not job.get("active"):
+                    break
+                if lbl not in joined_labels:
+                    try:
+                        call_py = await single_account_join(client, link, peer_id, c_obj)
+                        user_calls.setdefault(uid, []).append((client, c_obj, lbl, call_py, peer_id))
+                        await asyncio.sleep(1.0)
+                    except Exception:
+                        pass
+
+asyncio.run_coroutine_threadsafe(keep_alive_worker(), telethon_loop)
 
 def send_auto_backup(uid, chat_id):
     path = get_user_db_path(uid)
@@ -318,6 +363,8 @@ def text_handler(message):
             return raised
         return bot.reply_to(message, f"✋ *{run_async(do_raise())} টি আইডি* দিয়ে হাত তোলা হয়েছে!")
     elif txt == "🔴 Leave Live":
+        if uid in active_live_jobs:
+            active_live_jobs[uid]["active"] = False
         calls = user_calls.get(uid, [])
         if not calls: return bot.reply_to(message, "❌ কেউ লাইভে নেই!")
         async def do_leave():
@@ -465,8 +512,7 @@ def text_handler(message):
             user_state.pop(uid, None)
             wait_msg = bot.reply_to(message, f"⏳ *{cnt} টি অ্যাকাউন্ট* নিয়ে লাইভে স্থায়ীভাবে জয়েন হচ্ছে...")
             async def join_calls():
-                if not os.path.exists("silence.mp3"):
-                    subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1", "-q:a", "9", "-acodec", "libmp3lame", "-y", "silence.mp3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                ensure_silence_file()
                 selected = list(user_clients.get(uid, {}).items())[:cnt]
                 user_calls[uid] = []
                 if not selected:
@@ -482,17 +528,22 @@ def text_handler(message):
                 except Exception as e:
                     return 0, str(e)
 
+                active_live_jobs[uid] = {
+                    "active": True,
+                    "link": link,
+                    "peer_id": peer_id,
+                    "c_obj": c_obj,
+                    "selected": selected
+                }
+
                 success = 0
                 last_err = ""
                 for lbl, client in selected:
                     try:
-                        await join_and_get_entity(client, link)
-                        call_py = PyTgCalls(client)
-                        await call_py.start()
-                        await call_py.play(peer_id, config=GroupCallConfig(auto_start=False))
+                        call_py = await single_account_join(client, link, peer_id, c_obj)
                         user_calls[uid].append((client, c_obj, lbl, call_py, peer_id))
                         success += 1
-                        await asyncio.sleep(0.7)
+                        await asyncio.sleep(0.8)
                     except Exception as e:
                         last_err = str(e)
                 return success, last_err
@@ -500,7 +551,7 @@ def text_handler(message):
             res, err_msg = run_async(join_calls())
             if res == -1: bot.edit_message_text("❌ এই গ্রুপে কোনো লাইভ বা ভয়েস চ্যাট চালু নেই!", wait_msg.chat.id, wait_msg.message_id)
             elif res == 0: bot.edit_message_text(f"⚠️ একটি আইডিও ঢুকতে পারেনি!\nকারণ: `{err_msg}`", wait_msg.chat.id, wait_msg.message_id)
-            else: bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*", wait_msg.chat.id, wait_msg.message_id)
+            else: bot.edit_message_text(f"✅ *স্থায়ীভাবে লাইভে জয়েন সম্পন্ন!*\n🔊 লাইভে আছে: *{res} টি অ্যাকাউন্ট*\n🛡️ *Auto-Keep-Alive চালু হয়েছে*", wait_msg.chat.id, wait_msg.message_id)
 
 print("🚀 Trader Rabby Colored UI & Vote Bot চালু হচ্ছে...")
 run_async(load_sessions_for_user(SUPER_ADMIN))
