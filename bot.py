@@ -160,6 +160,8 @@ async def single_account_join(client, link, peer_id, c_obj):
         MediaStream("silence.mp3", video_flags=MediaStream.Flags.IGNORE),
         config=GroupCallConfig(auto_start=False)
     )
+    await call_py.mute_stream(peer_id)
+
     try:
         me = await client.get_me()
         await client(EditGroupCallParticipantRequest(call=c_obj, participant=me, muted=True))
